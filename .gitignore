@@ -8,6 +8,12 @@ __pycache__/
 .env
 backend/.env
 
+# 評估用照片（可能有著作權）與輸出：只提交說明與來源清單
+scripts/eval_samples/*
+!scripts/eval_samples/README.md
+!scripts/eval_samples/SOURCES.md
+results*.csv
+
 # 編輯器與系統
 .vscode/
 .idea/
