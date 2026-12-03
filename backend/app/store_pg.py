@@ -29,7 +29,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from .schemas import Script
-from .store import LogEntry, Store, today_key
+from .store import ChatSession, LogEntry, Store, today_key
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +109,20 @@ CREATE TABLE IF NOT EXISTS clients (
     client_id  text PRIMARY KEY,
     first_seen timestamptz NOT NULL
 );
+
+-- 自由對話階段：一次導覽附贈的追問句數；過期後由 maintenance() 刪除
+CREATE TABLE IF NOT EXISTS chat_sessions (
+    session_id     text PRIMARY KEY,
+    client_id      text        NOT NULL,
+    landmark_name  text        NOT NULL,
+    character_name text        NOT NULL,
+    uncertain      boolean     NOT NULL,
+    page_url       text,
+    page_title     text,
+    remaining      int         NOT NULL,
+    expires_at     timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_sessions_expires_at_idx ON chat_sessions (expires_at);
 """
 
 
@@ -265,6 +279,43 @@ class PostgresStore(Store):
         ).fetchone())
         return max(0, self.daily_limit - (row[0] if row else 0))
 
+    # ---------- 自由對話 ----------
+
+    def chat_open(self, session: ChatSession):
+        self._run(lambda conn: conn.execute(
+            "INSERT INTO chat_sessions (session_id, client_id, landmark_name, character_name, uncertain,"
+            " page_url, page_title, remaining, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (session.session_id, session.client_id, session.landmark_name, session.character_name,
+             session.uncertain, session.page_url, session.page_title, session.remaining,
+             _ts(session.expires_at)),
+        ))
+
+    def chat_get(self, session_id, client_id):
+        row = self._run(lambda conn: conn.execute(
+            "SELECT session_id, client_id, landmark_name, character_name, uncertain, page_url, page_title,"
+            " remaining, expires_at FROM chat_sessions"
+            " WHERE session_id = %s AND client_id = %s AND expires_at > %s",
+            (session_id, client_id, _ts(self.clock())),
+        ).fetchone())
+        if row is None:
+            return None
+        return ChatSession(*row[:8], expires_at=row[8].timestamp())
+
+    def chat_consume(self, session_id, client_id):
+        # 一條 SQL 完成「檢查＋扣除」，同時送出多句也不會超用
+        row = self._run(lambda conn: conn.execute(
+            "UPDATE chat_sessions SET remaining = remaining - 1"
+            " WHERE session_id = %s AND client_id = %s AND expires_at > %s AND remaining > 0"
+            " RETURNING remaining",
+            (session_id, client_id, _ts(self.clock())),
+        ).fetchone())
+        return row[0] if row else None
+
+    def chat_refund(self, session_id):
+        self._run(lambda conn: conn.execute(
+            "UPDATE chat_sessions SET remaining = remaining + 1 WHERE session_id = %s", (session_id,),
+        ))
+
     # ---------- 紀錄與統計 ----------
 
     def log(self, entry: LogEntry):
@@ -353,6 +404,9 @@ class PostgresStore(Store):
                 out = {}
                 out["cache_deleted"] = conn.execute(
                     "DELETE FROM cache WHERE expires_at <= %s", (_ts(now),)
+                ).rowcount
+                out["chats_deleted"] = conn.execute(
+                    "DELETE FROM chat_sessions WHERE expires_at <= %s", (_ts(now),)
                 ).rowcount
                 out["quota_deleted"] = conn.execute(
                     "DELETE FROM quota WHERE day < %s", (today - timedelta(days=1),)

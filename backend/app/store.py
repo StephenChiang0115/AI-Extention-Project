@@ -6,7 +6,7 @@ main.py 只依賴 Store 介面。
 import threading
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from .phash import hamming
@@ -36,6 +36,20 @@ class LogEntry:
     created_at: float
 
 
+@dataclass
+class ChatSession:
+    """一次導覽的自由對話階段：綁定用戶與地標，限制追問句數。"""
+    session_id: str
+    client_id: str
+    landmark_name: str
+    character_name: str
+    uncertain: bool          # 辨識信心不足：角色要用不確定的語氣
+    page_url: str | None
+    page_title: str | None
+    remaining: int           # 剩餘追問句數
+    expires_at: float
+
+
 class Store(ABC):
     @abstractmethod
     def cache_get(self, phash: int) -> Script | None: ...
@@ -53,6 +67,18 @@ class Store(ABC):
     @abstractmethod
     def stats(self) -> dict: ...
 
+    # ---------- 自由對話 ----------
+    @abstractmethod
+    def chat_open(self, session: ChatSession) -> None: ...
+    @abstractmethod
+    def chat_get(self, session_id: str, client_id: str) -> ChatSession | None:
+        """取得未過期、屬於該用戶的對話階段；找不到回傳 None。"""
+    @abstractmethod
+    def chat_consume(self, session_id: str, client_id: str) -> int | None:
+        """原子地用掉 1 句追問；回傳剩餘句數，不允許（不存在、過期、已用完）時回傳 None。"""
+    @abstractmethod
+    def chat_refund(self, session_id: str) -> None: ...
+
 
 @dataclass
 class MemoryStore(Store):
@@ -63,6 +89,7 @@ class MemoryStore(Store):
     _cache: list = field(default_factory=list)       # [(phash, script, expires_at)]
     _quota: dict = field(default_factory=dict)       # {(client_id, day): used}
     _logs: list = field(default_factory=list)
+    _chats: dict = field(default_factory=dict)       # {session_id: ChatSession}
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def cache_get(self, phash):
@@ -100,6 +127,38 @@ class MemoryStore(Store):
     def log(self, entry):
         with self._lock:
             self._logs.append(entry)
+
+    def chat_open(self, session):
+        now = self.clock()
+        with self._lock:
+            # 順手清掉過期的對話，避免記憶體無限成長
+            self._chats = {k: v for k, v in self._chats.items() if v.expires_at > now}
+            self._chats[session.session_id] = replace(session)
+
+    def _chat_live(self, session_id, client_id):
+        s = self._chats.get(session_id)
+        if s is None or s.client_id != client_id or s.expires_at <= self.clock():
+            return None
+        return s
+
+    def chat_get(self, session_id, client_id):
+        with self._lock:
+            s = self._chat_live(session_id, client_id)
+            return replace(s) if s else None
+
+    def chat_consume(self, session_id, client_id):
+        with self._lock:
+            s = self._chat_live(session_id, client_id)
+            if s is None or s.remaining <= 0:
+                return None
+            s.remaining -= 1
+            return s.remaining
+
+    def chat_refund(self, session_id):
+        with self._lock:
+            s = self._chats.get(session_id)
+            if s is not None:
+                s.remaining += 1
 
     def stats(self):
         with self._lock:

@@ -8,6 +8,7 @@ const DEFAULT_API = "http://localhost:8080";
 const WAKE_TOTAL_MS = 90_000;     // 最多等伺服器喚醒 90 秒
 const WAKE_ATTEMPT_MS = 20_000;   // 每次 /health 最多等 20 秒（低於 Chrome 的 30 秒限制）
 const IDENTIFY_TIMEOUT_MS = 90_000; // 辨識請求的逾時
+const CHAT_TIMEOUT_MS = 120_000;    // 追問請求的逾時（本機模型用 CPU 跑時可能要 1 分鐘以上）
 const WARM_FRESH_MS = 10 * 60_000;  // 10 分鐘內確認過伺服器醒著，就不再喚醒
 
 let lastHealthyAt = 0;
@@ -86,7 +87,8 @@ chrome.action.onClicked.addListener(async (tab) => {
   chrome.tabs.sendMessage(tab.id, { type: "toggle" });
 });
 
-async function identify(msg) {
+// 呼叫後端 API（POST JSON）：先確認伺服器醒著，等待期間保持 Service Worker 存活，並把錯誤轉成中文
+async function postApi(path, payload, timeoutMs) {
   const base = await apiBase();
   if (!(await ensureAwake(base))) {
     return { ok: false, error: "伺服器喚醒中，請稍候一分鐘再試（免費雲端閒置後會休眠）" };
@@ -94,11 +96,11 @@ async function identify(msg) {
   const stop = keepAlive();
   let res;
   try {
-    res = await fetchWithTimeout(`${base}/api/identify`, {
+    res = await fetchWithTimeout(`${base}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Client-Id": await clientId() },
-      body: JSON.stringify({ image: msg.image, pageUrl: msg.pageUrl, pageTitle: msg.pageTitle }),
-    }, IDENTIFY_TIMEOUT_MS);
+      body: JSON.stringify(payload),
+    }, timeoutMs);
   } catch (e) {
     lastHealthyAt = 0; // 下次先重新確認伺服器狀態
     return { ok: false, error: friendlyNetworkError(e) };
@@ -116,10 +118,19 @@ async function identify(msg) {
       lastHealthyAt = 0;
       return { ok: false, error: "伺服器喚醒中，請稍候再試" };
     }
-    return { ok: false, error: (typeof d === "string" && d) || `伺服器錯誤 (${res.status})` };
+    // 對話用：404（導覽已結束）與 429（追問用完）要讓畫面關掉輸入框
+    return { ok: false, status: res.status, error: (typeof d === "string" && d) || `伺服器錯誤 (${res.status})` };
   }
   lastHealthyAt = Date.now();
   return { ok: true, data: await res.json() };
+}
+
+function identify(msg) {
+  return postApi("/api/identify", { image: msg.image, pageUrl: msg.pageUrl, pageTitle: msg.pageTitle }, IDENTIFY_TIMEOUT_MS);
+}
+
+function chat(msg) {
+  return postApi("/api/chat", { sessionId: msg.sessionId, message: msg.message, history: msg.history }, CHAT_TIMEOUT_MS);
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -129,6 +140,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return { ok: true, dataUrl };
     }
     if (msg.type === "identify") return identify(msg);
+    if (msg.type === "chat") return chat(msg);
     return { ok: false, error: "未知的訊息類型" };
   })()
     .then(sendResponse)

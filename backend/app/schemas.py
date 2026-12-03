@@ -47,3 +47,30 @@ class IdentifyResponse(Script):
     cache_hit: bool = False
     image_hash: str
     quota: Quota
+    # 自由對話：辨識出地標時開一個對話階段，附贈固定句數的追問（不扣每日額度）。
+    # 無法辨識時為 None／0，前端不顯示輸入框。
+    chat_session: Optional[str] = None
+    chat_remaining: int = 0
+
+
+MAX_CHAT_MESSAGE_CHARS = 200   # 使用者一句話的上限
+MAX_CHAT_HISTORY = 8           # 送給模型的前文最多幾則（太長會拖慢本機模型）
+MAX_CHAT_HISTORY_CHARS = 600   # 前文每則的上限
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., max_length=MAX_CHAT_HISTORY_CHARS)
+
+
+class ChatRequest(BaseModel):
+    session_id: str = Field(..., alias="sessionId", min_length=8, max_length=64)
+    message: str = Field(..., min_length=1, max_length=MAX_CHAT_MESSAGE_CHARS)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=MAX_CHAT_HISTORY)
+
+    model_config = {"populate_by_name": True}
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    chat_remaining: int
