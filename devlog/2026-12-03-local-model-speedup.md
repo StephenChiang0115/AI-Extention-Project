@@ -40,6 +40,9 @@
   - 修正：Render Environment 的 `LMSTUDIO_MODEL` 改 `gemini-3.1-flash-lite`；`render.yaml`、`.env.example`、`docs/deploy.md` 同步修改（要推送，否則 Blueprint sync 會改回舊值）。
   - 注意：Gemini 3 以上會思考，若 JSON 被截斷再調 `LMSTUDIO_REASONING_EFFORT` 或 `max_tokens`。
 - [ ] 待驗證：換模型後的雲端辨識結果與秒數。
+- 換成 `gemini-3.1-flash-lite` 後雲端辨識回 `400 Bad Request`，但 Render Logs 只有狀態碼、看不出原因。
+  - 本機直接呼叫 Gemini 排除：金鑰有效、模型可用；與後端相同的辨識請求（系統提示＋結構化輸出＋圖片）成功；加 `reasoning_effort: none` 也成功；Render 也沒有設 `LMSTUDIO_REASONING_EFFORT`。
+  - `providers.py` 新增 `_raise_for_status()`：錯誤時把模型服務回傳的內容（前 500 字）放進例外訊息，Render Logs 就能看到 400 的真正原因。仍是 `httpx.HTTPStatusError`，既有測試不受影響。
 
 ## 未完成／下一步
 1. [x] 啟動新版後端、載入新版擴充功能，量辨識時間（見上方實測結果）。

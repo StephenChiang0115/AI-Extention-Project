@@ -139,6 +139,15 @@ MAX_REPLY_CHARS = 600
 _UNKNOWN_NAMES = {"", "null", "none", "unknown", "未知", "無法辨識", "不確定"}
 
 
+def _raise_for_status(r: httpx.Response) -> None:
+    """和 httpx 的 raise_for_status 相同，但把模型服務回傳的錯誤內容放進訊息。
+    Gemini 的 400 會寫出是哪個欄位有問題，只看狀態碼查不出原因（2026-12-03 部署時踩過）。
+    回應內容不含我們送出的金鑰。"""
+    if r.is_error:
+        raise httpx.HTTPStatusError(
+            f"模型服務回應 {r.status_code} {r.reason_phrase}：{r.text[:500]}", request=r.request, response=r)
+
+
 def _image_data_url(image_bytes: bytes) -> str:
     try:
         fmt = (Image.open(io.BytesIO(image_bytes)).format or "JPEG").lower()
@@ -302,7 +311,7 @@ class LMStudioProvider(VisionProvider):
         if self.model:
             return self.model
         r = await client.get("/models")
-        r.raise_for_status()
+        _raise_for_status(r)
         ids = [m.get("id") for m in r.json().get("data", []) if m.get("id")]
         ids = [i for i in ids if "embed" not in i.lower()]
         if not ids:
@@ -342,7 +351,7 @@ class LMStudioProvider(VisionProvider):
                 r = await client.post("/chat/completions", json=body)
                 if r.is_success:
                     self.use_schema = False
-            r.raise_for_status()
+            _raise_for_status(r)
             content = r.json()["choices"][0]["message"].get("content") or ""
 
         return parse_script(content)
@@ -359,7 +368,7 @@ class LMStudioProvider(VisionProvider):
             if self.reasoning_effort:
                 body["reasoning_effort"] = self.reasoning_effort
             r = await client.post("/chat/completions", json=body)
-            r.raise_for_status()
+            _raise_for_status(r)
             content = r.json()["choices"][0]["message"].get("content") or ""
         return clean_reply(content)
 
