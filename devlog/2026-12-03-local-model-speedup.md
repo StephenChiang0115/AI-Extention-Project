@@ -46,6 +46,7 @@
   - 加上錯誤內容後看到真正原因：`400 FAILED_PRECONDITION: User location is not supported for the API use.`
     Gemini 拒絕來自 Render **新加坡**區的連線（Google 論壇有多人回報同樣情形，改用 Render Oregon 區即解決）；本機（台灣）呼叫正常。
   - 修正：`render.yaml` 的 `region` 改 `oregon`。Render 不能改既有服務的區域，要刪掉舊的 Blueprint／服務重建；Neon 建議也重建在 AWS US West (Oregon) 降低資料庫延遲。
+- **14:58 雲端辨識成功**：Render Oregon（`landmark-backend-eqc6.onrender.com`）＋ Gemini 3.1 Flash-Lite，中山堂辨識正確。重建時三個機密值要在服務的 Environment 補上（Blueprint 漏填會因缺 `DATABASE_URL` 啟動失敗）。
 
 ## 未完成／下一步
 1. [x] 啟動新版後端、載入新版擴充功能，量辨識時間（見上方實測結果）。
