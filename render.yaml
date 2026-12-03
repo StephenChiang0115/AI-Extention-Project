@@ -6,7 +6,7 @@ services:
     name: landmark-backend
     runtime: docker
     plan: free
-    region: singapore           # 離台灣最近；Neon 也選新加坡，資料庫延遲最低
+    region: oregon              # 不能用 singapore：Gemini 會拒絕 Render 新加坡的連線（400 User location is not supported，2026-12-03 實測）；Neon 也選 US West (Oregon)
     rootDir: backend            # 只有 backend/ 變動時才重新部署
     dockerContext: .            # 以下兩個路徑都相對於 rootDir（不是儲存庫根目錄），見 Render Blueprint 文件
     dockerfilePath: ./Dockerfile  # 實際位置 backend/Dockerfile；寫成 backend/Dockerfile 會變成 backend/backend/Dockerfile 而部署失敗

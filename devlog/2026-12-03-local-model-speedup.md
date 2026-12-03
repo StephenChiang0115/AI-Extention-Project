@@ -43,6 +43,9 @@
 - 換成 `gemini-3.1-flash-lite` 後雲端辨識回 `400 Bad Request`，但 Render Logs 只有狀態碼、看不出原因。
   - 本機直接呼叫 Gemini 排除：金鑰有效、模型可用；與後端相同的辨識請求（系統提示＋結構化輸出＋圖片）成功；加 `reasoning_effort: none` 也成功；Render 也沒有設 `LMSTUDIO_REASONING_EFFORT`。
   - `providers.py` 新增 `_raise_for_status()`：錯誤時把模型服務回傳的內容（前 500 字）放進例外訊息，Render Logs 就能看到 400 的真正原因。仍是 `httpx.HTTPStatusError`，既有測試不受影響。
+  - 加上錯誤內容後看到真正原因：`400 FAILED_PRECONDITION: User location is not supported for the API use.`
+    Gemini 拒絕來自 Render **新加坡**區的連線（Google 論壇有多人回報同樣情形，改用 Render Oregon 區即解決）；本機（台灣）呼叫正常。
+  - 修正：`render.yaml` 的 `region` 改 `oregon`。Render 不能改既有服務的區域，要刪掉舊的 Blueprint／服務重建；Neon 建議也重建在 AWS US West (Oregon) 降低資料庫延遲。
 
 ## 未完成／下一步
 1. [x] 啟動新版後端、載入新版擴充功能，量辨識時間（見上方實測結果）。
