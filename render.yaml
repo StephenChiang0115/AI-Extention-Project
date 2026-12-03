@@ -21,7 +21,7 @@ services:
       - key: LMSTUDIO_BASE_URL
         value: https://generativelanguage.googleapis.com/v1beta/openai
       - key: LMSTUDIO_MODEL
-        value: gemini-2.5-flash-lite   # 必須指定；Gemini 的 /models 會列出很多模型
+        value: gemini-3.1-flash-lite   # 必須指定；gemini-2.5-flash-lite 已停用（2026-12 實測回 404）
       - key: LMSTUDIO_TIMEOUT_S
         value: "60"
       - key: DAILY_FREE_LIMIT

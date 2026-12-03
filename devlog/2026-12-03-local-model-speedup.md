@@ -33,6 +33,13 @@
 - 原因：`render.yaml` 設了 `rootDir: backend`，而 Render 的 `dockerContext`、`dockerfilePath` 是**相對於 rootDir**（Render Blueprint 文件），
   原本寫的 `backend`、`backend/Dockerfile` 會變成 `backend/backend/...`。
 - 修正：`dockerContext: .`、`dockerfilePath: ./Dockerfile`。要推到 GitHub 後在 Render 按 Manual sync 才會生效。
+- 已推送 `1b4e96f`。注意：服務頁的 Manual Deploy 不會重新套用 `render.yaml`，要用 Blueprint 頁的 Manual sync（或在服務 Settings 改路徑）。
+- **2026-12-03 14:00 部署成功（Live）**：建置約 56 秒，應用程式啟動完成（含連線 Neon），`/health` 回 200。
+- [x] `/api/stats`（帶 ADMIN_TOKEN）正常回應，代表 Neon 連線正常。
+- 雲端第一次辨識失敗：Render Logs 顯示 Gemini 回 `404 Not Found`。原因：`gemini-2.5-flash-lite` 已停用（Google 淘汰清單列停用日 2026-10-16，建議改 `gemini-3.1-flash-lite`）。
+  - 修正：Render Environment 的 `LMSTUDIO_MODEL` 改 `gemini-3.1-flash-lite`；`render.yaml`、`.env.example`、`docs/deploy.md` 同步修改（要推送，否則 Blueprint sync 會改回舊值）。
+  - 注意：Gemini 3 以上會思考，若 JSON 被截斷再調 `LMSTUDIO_REASONING_EFFORT` 或 `max_tokens`。
+- [ ] 待驗證：換模型後的雲端辨識結果與秒數。
 
 ## 未完成／下一步
 1. [x] 啟動新版後端、載入新版擴充功能，量辨識時間（見上方實測結果）。

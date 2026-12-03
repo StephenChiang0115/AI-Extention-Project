@@ -1,6 +1,6 @@
 # 雲端部署指南（Render + Neon + Gemini，全部免費、不需信用卡）
 
-架構：Chrome 擴充功能 → **Render**（Docker 跑 FastAPI 後端，新加坡）→ **Neon**（Postgres，快取／額度／紀錄）＋ **Gemini 2.5 Flash-Lite**（辨識模型，透過 OpenAI 相容端點）。
+架構：Chrome 擴充功能 → **Render**（Docker 跑 FastAPI 後端，新加坡）→ **Neon**（Postgres，快取／額度／紀錄）＋ **Gemini 3.1 Flash-Lite**（辨識模型，透過 OpenAI 相容端點）。
 
 > 免費條款常變動，動手前請再看一次各服務的官方頁面。本文寫於 2026-11-14。
 
@@ -38,7 +38,7 @@
 1. 到 <https://aistudio.google.com> 用 Google 帳號登入。
 2. 左側 **Get API key → Create API key**，複製金鑰。
 3. 不需要啟用付費（不要點「Set up billing」）。
-4. 在 AI Studio 確認 `gemini-2.5-flash-lite` 的免費每日次數與每分鐘次數。
+4. 在 AI Studio 確認 `gemini-3.1-flash-lite`（2.5 已停用，呼叫會回 404） 的免費每日次數與每分鐘次數。
 
 **隱私說明（報告中請註明）**：Gemini 免費層的輸入資料可能被 Google 用來改進產品。本系統送出的只有使用者框選的網頁畫面片段、網頁標題與網址，不含個人資料；使用者身分是隨機 UUID。
 
