@@ -1,7 +1,7 @@
 // Content Script：框選畫面 → 截圖裁切 → 送後端 → 以 Shadow DOM 角色呈現劇本。
 (() => {
   if (window.__landmarkGuide) return; // 避免重複注入
-  const MAX_SIDE = 768;       // 上傳前縮圖的最長邊（降低頻寬與 Token）
+  const MAX_SIDE = 512;       // 上傳前縮圖的最長邊（降低頻寬、圖片 Token 與本機模型讀圖時間）
   const MIN_BOX = 24;         // 太小的框選視為誤觸
   const CONF_THRESHOLD = 0.6; // 低於此信心值時，角色改用不確定語氣
 

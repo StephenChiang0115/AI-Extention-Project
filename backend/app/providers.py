@@ -70,7 +70,7 @@ SCRIPT_JSON_SCHEMA = {
         },
         "sequence_steps": {
             "type": "array",
-            "maxItems": 6,
+            "maxItems": 4,
             "items": {
                 "type": "object",
                 "properties": {
@@ -105,11 +105,11 @@ SYSTEM_PROMPT = """你是「AI 景點導覽精靈」的編劇。使用者在網�
 3. landmark_name：地標的常用名稱；如果圖中不是可辨識的地標，或你不確定，填 null。
 4. confidence：0 到 1 的數字，代表你對辨識結果有多確定。不確定時要誠實給低分（例如 0.3）。
 5. character.name：擬人化角色的名字，例如「101 導覽精靈」。avatar_emotion 從 excited、calm、curious、apologetic 選一個。
-6. sequence_steps：3 到 5 個步驟。step_id 從 1 開始編號。
+6. sequence_steps：剛好 3 個步驟。step_id 從 1 開始編號。
    - 第 1 步：打招呼並簡介自己，最後提出問題，給 2 個選項。
    - 每個選項的 next_step 必須指向「存在的」step_id。
    - 最後的步驟 choices 為空陣列 []。
-   - 每段 dialogue 不超過 80 個字。
+   - 每段 dialogue 不超過 50 個字，簡短有趣就好。
 7. 只說你有把握的事實；不確定的數字或年份寧可不提。
 8. 使用者正在瀏覽的網頁標題與網址常會直接寫出地點名稱。如果它和圖片內容吻合，請以它為準；
    如果和圖片明顯無關（例如影片標題與畫面無關），就只依圖片判斷。
@@ -324,7 +324,7 @@ class LMStudioProvider(VisionProvider):
                     ]},
                 ],
                 "temperature": 0.4,
-                "max_tokens": 1500,
+                "max_tokens": 1500,  # 只是上限：模型寫完就停，不會因此變慢。設太低（曾試 800）會截斷 JSON 而失敗
                 "stream": False,
             }
             if self.reasoning_effort:

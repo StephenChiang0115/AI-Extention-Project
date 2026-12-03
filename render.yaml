@@ -8,8 +8,8 @@ services:
     plan: free
     region: singapore           # 離台灣最近；Neon 也選新加坡，資料庫延遲最低
     rootDir: backend            # 只有 backend/ 變動時才重新部署
-    dockerContext: backend      # 以下兩個路徑都相對於儲存庫根目錄
-    dockerfilePath: backend/Dockerfile
+    dockerContext: .            # 以下兩個路徑都相對於 rootDir（不是儲存庫根目錄），見 Render Blueprint 文件
+    dockerfilePath: ./Dockerfile  # 實際位置 backend/Dockerfile；寫成 backend/Dockerfile 會變成 backend/backend/Dockerfile 而部署失敗
     healthCheckPath: /health
     autoDeploy: true            # 推送到 GitHub 後自動重新部署
     envVars:
