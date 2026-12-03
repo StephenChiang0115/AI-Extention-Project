@@ -16,7 +16,7 @@ import pytest
 
 from app.phash import hamming
 from app.schemas import Character, Script, Step
-from app.store import TZ, LogEntry, MemoryStore
+from app.store import TZ, ChatSession, LogEntry, MemoryStore
 from app.store_pg import PostgresStore, to_signed64, to_unsigned64
 
 MASK64 = (1 << 64) - 1
@@ -312,3 +312,40 @@ def test_opportunistic_maintenance_runs_at_most_hourly(make_store):
     s.log(LogEntry("c", None, False, 10, clock.t))  # 超過 1 小時：再次維護，兩筆都過期被刪
     with s._pool.connection() as conn:
         assert conn.execute("SELECT count(*) FROM cache").fetchone()[0] == 0
+
+
+@needs_db
+def test_chat_sessions_match_memory_store(make_store):
+    clock = FakeClock(ts(2026, 11, 14))
+    pg = make_store(clock=clock)
+    mem = MemoryStore(clock=clock)
+    exp = clock.t + 600
+    for s in (pg, mem):
+        s.chat_open(ChatSession("sess-aaaaaaaa", "c1", "台北 101", "小導", True,
+                                "https://x.test/台北", "標題", 2, exp))
+        got = s.chat_get("sess-aaaaaaaa", "c1")
+        assert (got.landmark_name, got.uncertain, got.page_url, got.remaining) == ("台北 101", True, "https://x.test/台北", 2)
+        assert abs(got.expires_at - exp) < 1e-3
+        assert s.chat_get("sess-aaaaaaaa", "c2") is None, "別人的對話階段拿不到"
+        assert s.chat_consume("sess-aaaaaaaa", "c2") is None
+        assert s.chat_consume("sess-aaaaaaaa", "c1") == 1
+        s.chat_refund("sess-aaaaaaaa")
+        assert [s.chat_consume("sess-aaaaaaaa", "c1") for _ in range(3)] == [1, 0, None]
+    clock.t = exp + 1
+    for s in (pg, mem):
+        assert s.chat_get("sess-aaaaaaaa", "c1") is None and s.chat_consume("sess-aaaaaaaa", "c1") is None
+    assert pg.maintenance()["chats_deleted"] == 1
+
+
+@needs_db
+def test_chat_concurrent_consume_never_exceeds(make_store):
+    s = make_store()
+    s.chat_open(ChatSession("sess-bbbbbbbb", "c1", "A", "a", False, None, None, 3, s.clock() + 600))
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(s.chat_consume("sess-bbbbbbbb", "c1")))
+               for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(r for r in results if r is not None) == [0, 1, 2]

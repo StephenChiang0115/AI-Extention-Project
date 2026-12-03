@@ -10,21 +10,23 @@ AI 景點導覽精靈：Chrome 擴充功能（Manifest V3）。使用者在任�
 - [x] 階段 3：影像感知雜湊（dHash）快取、每日免費額度、`/api/stats`
 - [~] 階段 4：免費部署（Render + Neon）：`PostgresStore`、`render.yaml`、部署指南 `docs/deploy.md`、擴充功能冷啟動處理都已完成，並在本機 Postgres 16 端到端驗證；**尚未實際部署**（使用者要先註冊 Render、Neon、Google AI Studio），Docker 映像也還沒實際建置過
 - [~] 階段 5：壓測與成本統計（期中報告要用的數據）：`scripts/loadtest.py` 已完成，在本機 mock 與本機 Postgres 驗證過，待部署後量測
-- [~] 階段 6：接上真實模型：`LMStudioProvider` 同時支援本機 LM Studio 與 Gemini 的 OpenAI 相容端點（只改設定），評估工具 `scripts/eval_landmarks.py` 已備好；尚未用真實模型實測
+- [~] 階段 6：接上真實模型：`LMStudioProvider` 同時支援本機 LM Studio 與 Gemini 的 OpenAI 相容端點（只改設定），評估工具 `scripts/eval_landmarks.py` 已備好；Gemma 4 E4B 已在本機實測對話（2026-12-03），辨識正確率尚未統計
+- [x] 期末：自由對話（2026-12-03）：劇本選項保留，下方加輸入框追問；`/api/chat` 每次導覽附贈 `CHAT_TURNS_PER_TOUR`（預設 5）句，不扣每日額度
 
 ## 目錄
-- `backend/app/main.py`：API 與流程（先查快取，未命中才扣額度並呼叫模型）。CPU 運算與儲存層呼叫都放到 threadpool；同一張圖同時未命中會合併成一次模型呼叫；`STORE` 環境變數選儲存層
-- `backend/app/providers.py`：模型抽象層。`MockProvider`（假資料）、`LMStudioProvider`（OpenAI 相容 API，送圖片並要求 JSON Schema 結構化輸出，`parse_script` 負責容錯與清理；也用來接 Gemini）；`GeminiProvider` 只有介面，不需要實作
-- `backend/app/store.py`：儲存層介面 `Store` 與記憶體實作 `MemoryStore`
-- `backend/app/store_pg.py`：`PostgresStore`（Neon 用）：漢明距離用 `bit_count` 查、原子額度 UPSERT、連線池與斷線重試、每小時自動清理與彙總紀錄
+- `backend/app/main.py`：API 與流程（先查快取，未命中才扣額度並呼叫模型）。CPU 運算與儲存層呼叫都放到 threadpool；同一張圖同時未命中會合併成一次模型呼叫；`STORE` 環境變數選儲存層。辨識出地標就開對話階段；`/api/chat` 處理追問
+- `backend/app/providers.py`：模型抽象層。`MockProvider`（假資料）、`LMStudioProvider`（OpenAI 相容 API，送圖片並要求 JSON Schema 結構化輸出，`parse_script` 負責容錯與清理；也用來接 Gemini）；`GeminiProvider` 只有介面，不需要實作。追問用 `chat()`：只送文字（`build_chat_messages`），回覆用 `clean_reply` 整理
+- `backend/app/store.py`：儲存層介面 `Store` 與記憶體實作 `MemoryStore`；`ChatSession` 是對話階段
+- `backend/app/store_pg.py`：`PostgresStore`（Neon 用）：漢明距離用 `bit_count` 查、原子額度 UPSERT、連線池與斷線重試、每小時自動清理與彙總紀錄；`chat_sessions` 表存對話階段
 - `backend/app/phash.py`：dHash、漢明距離、低紋理判斷
 - `backend/app/schemas.py`：請求／回應與劇本 JSON 結構
 - `backend/tests/test_api.py`：API、快取、額度、低紋理、CORS、並行合併、取消退額度、儲存層選擇（29 項）
 - `backend/tests/test_lmstudio.py`：LM Studio Provider，用假的 HTTP 傳輸層，不需開模型（20 項）
-- `backend/tests/test_store_pg.py`：`PostgresStore`（19 項；其中 15 項要設 `TEST_DATABASE_URL` 才會跑，沒設就跳過）
+- `backend/tests/test_chat.py`：自由對話：句數、退還、權限、過期、輸入驗證、送給模型的訊息（26 項）
+- `backend/tests/test_store_pg.py`：`PostgresStore`（21 項；其中 17 項要設 `TEST_DATABASE_URL` 才會跑，沒設就跳過）
 - `scripts/eval_landmarks.py`：批次辨識評估（檔名即正確答案，輸出 CSV 與準確率、信心值、延遲）
 - `scripts/loadtest.py`：壓測與成本統計（合成影像、Zipf 熱門度、命中率、延遲、額度、節省費用）
-- `extension/`：`background.js`（截圖、呼叫後端、喚醒 Render）、`content.js`（框選、裁切、Shadow DOM 角色）、`options.*`（後端網址設定）
+- `extension/`：`background.js`（截圖、呼叫後端、喚醒 Render）、`content.js`（框選、裁切、Shadow DOM 角色、聊天紀錄與輸入框）、`options.*`（後端網址設定）
 - `render.yaml`：Render Blueprint（免費方案、新加坡）；`docs/deploy.md`：免費部署步驟
 
 ## 常用指令（Windows）
@@ -49,6 +51,8 @@ AI 景點導覽精靈：Chrome 擴充功能（Manifest V3）。使用者在任�
 
 ## 重要設計決定（改動前請先想過）
 - **只有未命中快取的請求才扣額度**；命中不扣；辨識失敗或請求被取消都退還額度。這是商業模式的核心。
+- **追問不扣每日額度**，改成每次導覽附贈固定句數（後端的對話階段記錄剩餘句數，綁定 `X-Client-Id`，兩小時過期）；模型失敗或取消會退還句數。追問只送文字、不送圖片，也不寫快取。前文由擴充功能送來（最多 8 則、每則 600 字），只影響使用者自己的對話。
+- 對話輸入框會攔下按鍵事件，不讓網頁（例如 YouTube 的空白鍵、K、F 快捷鍵）收到。
 - 信心值 < 0.6 或無法辨識的結果不寫入快取，角色改用不確定的語氣。
 - 所有網路請求由 Extension 的背景腳本發出，不在網頁內容腳本裡發出。
 - 角色 UI 放在閉合的 Shadow DOM；模型輸出一律用 `textContent` 渲染，避免 XSS。
@@ -74,9 +78,13 @@ AI 景點導覽精靈：Chrome 擴充功能（Manifest V3）。使用者在任�
 - `/api/stats` 的伺服器延遲包含 threadpool 等待時間，和改版前的數字不能直接比較；報告要註明引用的是客戶端還是伺服器端延遲。
 - `PostgresStore` 遇斷線會重試一次；極少數情況（伺服器已提交但回覆遺失）可能多扣一次額度。
 - 只在本機 Postgres 16 測過，**Neon（SSL、喚醒延遲、pooled 連線）尚未實測**。
+- 追問的成本上限是「每次導覽 5 句」，但框選已快取的地標不扣額度也會開新的對話階段，所以重複框選可以無限追問。要防濫用時，再加每人每日的追問總上限。
+- Gemma 4 預設會「思考」，沒關會吃掉 `max_tokens` 而回空內容或逾時：`.env` 要設 `LMSTUDIO_REASONING_EFFORT=none`（已實測有效）。沒有獨立顯卡的筆電（Iris Xe）約每秒 4 個 token：追問一句約 15 秒，辨識可能接近擴充功能的 90 秒逾時。
+- 用 Python 的 `load_dotenv()` 寫小腳本時，它是從「呼叫它的檔案所在資料夾」往上找 `.env`，不是工作目錄；在專案外的腳本要明確傳路徑。
 - 尚未在真實 YouTube 頁面實測。
 
 ## 下一步與待確認
+0. **使用者**：在真實 Chrome 用 Gemma 實測自由對話（框選 → 點選項 → 打字追問 → 用完 5 句），特別是 YouTube 頁面。
 1. **使用者**：依 `docs/deploy.md` 註冊 Neon、Google AI Studio、Render，金鑰只填在 Render 控制台。
 2. 部署後：測 `/health`、`/api/stats`，用 `eval_landmarks.py` 比較 Gemini 與 LM Studio，用 `loadtest.py` 量雲端數據（排除冷啟動）。
 3. 待確認：課程是否規定全程使用 LM Studio（線上用 Gemini、課堂展示切回 LM Studio 是否可以）。

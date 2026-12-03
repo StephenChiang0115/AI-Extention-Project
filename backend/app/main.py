@@ -4,6 +4,7 @@ import binascii
 import logging
 import os
 import re
+import secrets
 import time
 from contextlib import asynccontextmanager
 
@@ -14,8 +15,8 @@ from starlette.concurrency import run_in_threadpool
 
 from .phash import dhash, is_low_texture
 from .providers import VisionProvider, get_provider
-from .schemas import IdentifyRequest, IdentifyResponse, Quota
-from .store import LogEntry, MemoryStore, Store, next_reset_iso
+from .schemas import ChatRequest, ChatResponse, IdentifyRequest, IdentifyResponse, Quota, Script
+from .store import ChatSession, LogEntry, MemoryStore, Store, next_reset_iso
 
 load_dotenv()  # 讀取 backend/.env（若存在）；系統環境變數優先
 log = logging.getLogger("landmark_guide")
@@ -23,7 +24,9 @@ log = logging.getLogger("landmark_guide")
 MAX_IMAGE_BYTES = 2 * 1024 * 1024   # 單張框選影像上限 2 MB
 CACHE_MIN_CONFIDENCE = 0.6          # 信心不足或無法辨識的結果不寫入快取
 LOW_TEXTURE_STDDEV = float(os.getenv("LOW_TEXTURE_STDDEV", "8"))  # 低於此亮度標準差不使用快取
-CLIENT_ID_RE =re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+CHAT_TURNS = int(os.getenv("CHAT_TURNS_PER_TOUR", "5"))                # 每次導覽附贈幾句追問（0 = 關閉）
+CHAT_SESSION_TTL_S = int(os.getenv("CHAT_SESSION_TTL_S", str(2 * 3600)))  # 對話階段多久後失效
 
 
 def decode_image(data: str) -> bytes:
@@ -68,8 +71,10 @@ def store_from_env() -> Store:
     return MemoryStore(**kw)
 
 
-def create_app(provider: VisionProvider | None = None, store: Store | None = None) -> FastAPI:
+def create_app(provider: VisionProvider | None = None, store: Store | None = None,
+               chat_turns: int | None = None) -> FastAPI:
     provider = provider or get_provider()
+    chat_turns = CHAT_TURNS if chat_turns is None else chat_turns
     store = store or store_from_env()
     # 進行中的未命中請求：{phash: asyncio.Event}。同一張圖同時有多個請求未命中時，
     # 只有第一個（擁有者）扣額度並呼叫模型，其餘等它完成後重查快取。
@@ -99,6 +104,7 @@ def create_app(provider: VisionProvider | None = None, store: Store | None = Non
         allow_headers=["Content-Type", "X-Client-Id", "X-Admin-Token"],
     )
     limit = getattr(store, "daily_limit", 0)
+    clock = getattr(store, "clock", time.time)  # 與儲存層同一個時鐘，測試才能控制對話過期
 
     def quota_info(client_id: str) -> Quota:
         return Quota(limit=limit, remaining=store.quota_remaining(client_id), resets_at=next_reset_iso(time.time()))
@@ -157,7 +163,54 @@ def create_app(provider: VisionProvider | None = None, store: Store | None = Non
             return quota_info(x_client_id)
 
         quota = await run_in_threadpool(finish)
-        return IdentifyResponse(**script.model_dump(), cache_hit=hit, image_hash=f"{ph:016x}", quota=quota)
+        session_id = await run_in_threadpool(open_chat, script, req, x_client_id)
+        return IdentifyResponse(**script.model_dump(), cache_hit=hit, image_hash=f"{ph:016x}", quota=quota,
+                                chat_session=session_id, chat_remaining=chat_turns if session_id else 0)
+
+    def open_chat(script: Script, req: IdentifyRequest, client_id: str) -> str | None:
+        """辨識出地標（含快取命中）就開一個對話階段；無法辨識或關閉追問時不開。"""
+        if script.landmark_name is None or chat_turns <= 0:
+            return None
+        session_id = secrets.token_urlsafe(16)
+        try:
+            store.chat_open(ChatSession(
+                session_id=session_id, client_id=client_id,
+                landmark_name=script.landmark_name, character_name=script.character.name,
+                uncertain=script.confidence < CACHE_MIN_CONFIDENCE,
+                page_url=req.page_url[:1000] if req.page_url else None,
+                page_title=req.page_title[:300] if req.page_title else None,
+                remaining=chat_turns, expires_at=clock() + CHAT_SESSION_TTL_S,
+            ))
+        except Exception:
+            # 開不了對話不應讓辨識失敗（額度已經扣了、劇本也拿到了）：只是這次不能追問
+            log.exception("建立對話階段失敗")
+            return None
+        return session_id
+
+    @app.post("/api/chat", response_model=ChatResponse)
+    async def chat(req: ChatRequest, x_client_id: str | None = Header(default=None)):
+        """自由對話：每次導覽附贈 chat_turns 句追問，不扣每日額度；模型失敗或被取消會退還句數。"""
+        if not x_client_id or not CLIENT_ID_RE.match(x_client_id):
+            raise HTTPException(status_code=400, detail="缺少或格式錯誤的 X-Client-Id")
+        message = req.message.strip()
+        if not message:
+            raise HTTPException(status_code=422, detail="請輸入問題")
+        session = await run_in_threadpool(store.chat_get, req.session_id, x_client_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="這段導覽已經結束了，請重新框選地標再聊")
+        remaining = await run_in_threadpool(store.chat_consume, req.session_id, x_client_id)
+        if remaining is None:
+            raise HTTPException(status_code=429, detail="這個景點的追問次數用完了，框選下一個地標再繼續聊吧！")
+        try:
+            reply = await provider.chat(session, req.history, message)
+        except asyncio.CancelledError:
+            store.chat_refund(req.session_id)  # 已在取消中，直接同步呼叫
+            raise
+        except Exception:
+            log.exception("自由對話失敗（provider=%s）", type(provider).__name__)
+            await run_in_threadpool(store.chat_refund, req.session_id)
+            raise HTTPException(status_code=502, detail="導覽精靈暫時回答不了，請稍後再問一次")
+        return ChatResponse(reply=reply, chat_remaining=remaining)
 
     async def identify_miss(raw: bytes, ph: int, cacheable: bool, req: IdentifyRequest, client_id: str):
         """未命中快取：扣額度 → 呼叫模型 → 視結果寫入快取。"""
