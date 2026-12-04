@@ -8,7 +8,7 @@ AI 景點導覽精靈：Chrome 擴充功能（Manifest V3）。使用者在任�
 - [x] 階段 1：後端骨架（FastAPI、JSON Schema 驗證、mock 模式）
 - [x] 階段 2：Chrome Extension（框選截圖、Shadow DOM 角色、對話與選項）
 - [x] 階段 3：影像感知雜湊（dHash）快取、每日免費額度、`/api/stats`
-- [~] 階段 4：免費部署（Render + Neon）：`PostgresStore`、`render.yaml`、部署指南 `docs/deploy.md`、擴充功能冷啟動處理都已完成，並在本機 Postgres 16 端到端驗證；**尚未實際部署**（使用者要先註冊 Render、Neon、Google AI Studio），Docker 映像也還沒實際建置過
+- [x] 階段 4：免費部署（Render + Neon）：2026-12-03 部署成功，`https://landmark-backend-eqc6.onrender.com`（Render **Oregon**＋Neon＋`gemini-3.1-flash-lite`；新加坡會被 Gemini 拒絕）。雲端實測：辨識艾菲爾鐵塔 7 秒、追問 4 秒，自由對話正常。部署過程見 `devlog/2026-12-03-local-model-speedup.md`
 - [~] 階段 5：壓測與成本統計（期中報告要用的數據）：`scripts/loadtest.py` 已完成，在本機 mock 與本機 Postgres 驗證過，待部署後量測
 - [~] 階段 6：接上真實模型：`LMStudioProvider` 同時支援本機 LM Studio 與 Gemini 的 OpenAI 相容端點（只改設定），評估工具 `scripts/eval_landmarks.py` 已備好；Gemma 4 E4B 已在本機實測對話（2026-12-03），辨識正確率尚未統計
 - [x] 期末：自由對話（2026-12-03）：劇本選項保留，下方加輸入框追問；`/api/chat` 每次導覽附贈 `CHAT_TURNS_PER_TOUR`（預設 5）句，不扣每日額度
@@ -53,6 +53,7 @@ AI 景點導覽精靈：Chrome 擴充功能（Manifest V3）。使用者在任�
 - **只有未命中快取的請求才扣額度**；命中不扣；辨識失敗或請求被取消都退還額度。這是商業模式的核心。
 - **追問不扣每日額度**，改成每次導覽附贈固定句數（後端的對話階段記錄剩餘句數，綁定 `X-Client-Id`，兩小時過期）；模型失敗或取消會退還句數。追問只送文字、不送圖片，也不寫快取。前文由擴充功能送來（最多 8 則、每則 600 字），只影響使用者自己的對話。
 - 對話輸入框會攔下按鍵事件，不讓網頁（例如 YouTube 的空白鍵、K、F 快捷鍵）收到。
+- 角色 UI 用 `popover="manual"` 放進瀏覽器頂層，並在 `fullscreenchange` 時重新顯示，YouTube 全螢幕時才不會被影片蓋住（一般 `z-index` 蓋不過全螢幕元素）。全螢幕時用快捷鍵 Alt+Shift+L 叫出框選。
 - 信心值 < 0.6 或無法辨識的結果不寫入快取，角色改用不確定的語氣。
 - 所有網路請求由 Extension 的背景腳本發出，不在網頁內容腳本裡發出。
 - 角色 UI 放在閉合的 Shadow DOM；模型輸出一律用 `textContent` 渲染，避免 XSS。
@@ -81,14 +82,15 @@ AI 景點導覽精靈：Chrome 擴充功能（Manifest V3）。使用者在任�
 - 追問的成本上限是「每次導覽 5 句」，但框選已快取的地標不扣額度也會開新的對話階段，所以重複框選可以無限追問。要防濫用時，再加每人每日的追問總上限。
 - Gemma 4 預設會「思考」，沒關會吃掉 `max_tokens` 而回空內容或逾時：`.env` 要設 `LMSTUDIO_REASONING_EFFORT=none`（已實測有效）。沒有獨立顯卡的筆電（Iris Xe）約每秒 4 個 token：追問一句約 15 秒，辨識可能接近擴充功能的 90 秒逾時。
 - 用 Python 的 `load_dotenv()` 寫小腳本時，它是從「呼叫它的檔案所在資料夾」往上找 `.env`，不是工作目錄；在專案外的腳本要明確傳路徑。
-- 尚未在真實 YouTube 頁面實測。
+- YouTube 一般播放與全螢幕都已實測（2026-12-04）：全螢幕按 Alt+Shift+L 可框選、對話、命中快取。其他讓影片元素本身全螢幕的網站只用頂層元素模擬測過；全螢幕中按 Esc 會被瀏覽器拿去退出全螢幕，不會只取消框選。
+- 快捷鍵若沒作用，可能是和其他擴充功能衝突，到 `chrome://extensions/shortcuts` 重新指定。
 
 ## 下一步與待確認
-0. **使用者**：在真實 Chrome 用 Gemma 實測自由對話（框選 → 點選項 → 打字追問 → 用完 5 句），特別是 YouTube 頁面。
-1. **使用者**：依 `docs/deploy.md` 註冊 Neon、Google AI Studio、Render，金鑰只填在 Render 控制台。
-2. 部署後：測 `/health`、`/api/stats`，用 `eval_landmarks.py` 比較 Gemini 與 LM Studio，用 `loadtest.py` 量雲端數據（排除冷啟動）。
-3. 待確認：課程是否規定全程使用 LM Studio（線上用 Gemini、課堂展示切回 LM Studio 是否可以）。
-4. 之後會拿到課程講義與實驗，閱讀後再調整。
+1. 每個組員：擴充功能選項頁的後端網址改成 Render 網址（`chrome://extensions` 重新載入）。
+2. 用 `loadtest.py` 量雲端數據（排除冷啟動；注意 Gemini 免費額度）＝簡報「下一步」第 3 項。
+3. 選用：用 `eval_landmarks.py` 比較 Gemini 與 Gemma（20 張照片已在 `scripts/eval_samples/`，不進版控；Gemma 只看圖片時前 5 張只對 1 張，且會把「高樓大廈群」這類外觀描述當地名、給 0.75 以上信心值而被寫進快取，待修）。
+4. 待確認：課程是否規定全程使用 LM Studio（線上用 Gemini、課堂展示切回 LM Studio 是否可以）。
+5. 之後會拿到課程講義與實驗，閱讀後再調整。
 
 ## 相關文件（線上）
 - 專題報告（課堂用）：https://claude.ai/artifact/27VRvfY1xZ3iNuU7vwoJ5x

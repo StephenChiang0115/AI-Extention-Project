@@ -5,7 +5,7 @@
 ## 快速開始（Windows）
 1. 雙擊 `start-backend.bat`：第一次會建立虛擬環境、安裝套件，預設 mock 模式，不需要金鑰。看到 `http://localhost:8080` 就代表啟動了。
 2. 開啟 Chrome 的 `chrome://extensions`，開啟右上角「開發人員模式」，點「載入未封裝項目」，選擇本資料夾裡的 `extension`。
-3. 在任何 http／https 網頁點工具列的擴充功能圖示（或按 Alt+Shift+L），拖曳框選畫面。mock 模式下不論框選什麼，都會回傳「台北 101」，用來驗證流程。
+3. 在任何 http／https 網頁點工具列的擴充功能圖示（或按 Alt+Shift+L，YouTube 全螢幕時用快捷鍵），拖曳框選畫面。mock 模式下不論框選什麼，都會回傳「台北 101」，用來驗證流程。
 4. 想看統計：瀏覽器打開 `http://localhost:8080/api/stats`。
 
 執行測試：雙擊 `run-tests.bat`（96 項，其中 17 項資料庫測試要設 `TEST_DATABASE_URL` 才會跑；自動化執行可加 `/nopause`）。
@@ -36,6 +36,6 @@
 - [x] 階段 2：Chrome Extension
 - [x] 階段 3：快取與每日額度
 - [x] 期末：自由對話（輸入框追問，每次導覽附贈 5 句）
-- [~] 階段 4：免費部署（Render + Neon）：程式與設定完成、本機 Postgres 驗證通過，待註冊帳號後實際部署
+- [x] 階段 4：免費部署（Render Oregon + Neon + Gemini 3.1 Flash-Lite）：已上線，網址見 `CLAUDE.md`
 - [~] 階段 5：壓測與成本統計：壓測腳本已完成，待部署後量測
 - [~] 階段 6：接上真實模型（LM Studio／Gemini）：程式與評估腳本已完成，待真實模型實測

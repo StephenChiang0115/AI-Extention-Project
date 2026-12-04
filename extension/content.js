@@ -56,9 +56,25 @@
     overlay = root.querySelector(".overlay");
     box = root.querySelector(".box");
     panel = root.querySelector(".panel");
+    // 用 popover 放進瀏覽器的「頂層」：YouTube 全螢幕時，全螢幕元素會蓋住頁面上所有一般元素（z-index 再大也沒用），
+    // 只有頂層裡「比它晚顯示」的元素能疊在上面。manual：不會被點外面或 Esc 自動關掉
+    host.setAttribute("popover", "manual");
     document.documentElement.appendChild(host);
+    raise();
     bindSelection();
   }
+
+  // 把角色移到頂層最上面。進入全螢幕時瀏覽器會關掉所有 popover，而且全螢幕元素會排到最上面，所以每次切換都要重新顯示
+  function raise() {
+    if (!host?.isConnected || typeof host.showPopover !== "function") return;
+    try {
+      if (host.matches(":popover-open")) host.hidePopover();
+      host.showPopover();
+    } catch {
+      // 舊版瀏覽器不支援 popover：維持原本的 z-index 疊法（非全螢幕時仍正常）
+    }
+  }
+  document.addEventListener("fullscreenchange", raise);
 
   function unmount() {
     stopTyping();
