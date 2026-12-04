@@ -1,6 +1,6 @@
 # 雲端部署指南（Render + Neon + Gemini，全部免費、不需信用卡）
 
-架構：Chrome 擴充功能 → **Render**（Docker 跑 FastAPI 後端，新加坡）→ **Neon**（Postgres，快取／額度／紀錄）＋ **Gemini 3.1 Flash-Lite**（辨識模型，透過 OpenAI 相容端點）。
+架構：Chrome 擴充功能 → **Render**（Docker 跑 FastAPI 後端，Oregon）→ **Neon**（Postgres，快取／額度／紀錄）＋ **Gemini 3.1 Flash-Lite**（辨識模型，透過 OpenAI 相容端點）。
 
 > 免費條款常變動，動手前請再看一次各服務的官方頁面。本文寫於 2026-11-14。
 
@@ -20,13 +20,13 @@
 
 1. 到 <https://neon.tech> 註冊（可用 GitHub 或 Google 登入，不需信用卡）。
 2. 建立專案：
-   - Region 選 **AWS Asia Pacific (Singapore)**（和 Render 同區，延遲最低）。
+   - Region 選 **AWS US West 2 (Oregon)**（和 Render 同區，延遲最低）。不要選新加坡：Render 必須在 Oregon（Gemini 會拒絕 Render 新加坡區的連線，回 400 User location is not supported），資料庫放新加坡會讓每次查詢都橫跨太平洋。
    - Postgres 版本用預設即可。
 3. 到專案的 **Dashboard → Connect**：
    - 勾選 **Connection pooling**（主機名稱會出現 `-pooler`）。
    - 複製連線字串，格式類似：
      ```
-     postgresql://neondb_owner:********@ep-xxxx-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+     postgresql://neondb_owner:********@ep-xxxx-pooler.us-west-2.aws.neon.tech/neondb?sslmode=require
      ```
    - 確認結尾有 `sslmode=require`。
 4. 先把這串字放在安全的地方，第 4 步要貼到 Render。資料表由後端第一次啟動時自動建立。
@@ -59,7 +59,7 @@
 ## 4. 用 Blueprint 部署到 Render
 
 1. 到 <https://render.com> 用 GitHub 登入（免費方案不需信用卡）。
-2. **New → Blueprint**，授權並選擇剛剛的儲存庫。Render 會讀取根目錄的 `render.yaml`，建立 `landmark-backend` 服務（Docker、Free、Singapore）。
+2. **New → Blueprint**，授權並選擇剛剛的儲存庫。Render 會讀取根目錄的 `render.yaml`，建立 `landmark-backend` 服務（Docker、Free、Oregon）。
 3. 畫面會要求填三個機密值（`sync: false` 的變數）：
 
    | 變數 | 填什麼 |

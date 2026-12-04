@@ -61,3 +61,8 @@
 ## 待確認
 - 期末報告日期。
 - 課程是否規定全程使用 LM Studio。
+
+## 2026-12-04 補記：Neon 改到 Oregon
+- 原本 Neon 專案在新加坡（`ap-southeast-1`），Render 在 Oregon，每次查快取都橫跨太平洋。已在 Neon 新建 AWS US West 2 (Oregon) 專案，Render 的 `DATABASE_URL` 換成新的 pooled 連線字串。
+- `docs/deploy.md`、`CLAUDE.md`、`.env.example` 裡的新加坡說明同步改成 Oregon。
+- [ ] 待確認新資料庫正常後，刪除 Neon 新加坡的舊專案（舊連線字串曾外流，刪除後作廢）。

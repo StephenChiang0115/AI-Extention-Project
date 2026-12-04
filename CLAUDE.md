@@ -27,7 +27,7 @@ AI 景點導覽精靈：Chrome 擴充功能（Manifest V3）。使用者在任�
 - `scripts/eval_landmarks.py`：批次辨識評估（檔名即正確答案，輸出 CSV 與準確率、信心值、延遲）
 - `scripts/loadtest.py`：壓測與成本統計（合成影像、Zipf 熱門度、命中率、延遲、額度、節省費用）
 - `extension/`：`background.js`（截圖、呼叫後端、喚醒 Render）、`content.js`（框選、裁切、Shadow DOM 角色、聊天紀錄與輸入框）、`options.*`（後端網址設定）
-- `render.yaml`：Render Blueprint（免費方案、新加坡）；`docs/deploy.md`：免費部署步驟
+- `render.yaml`：Render Blueprint（免費方案、Oregon）；`docs/deploy.md`：免費部署步驟
 
 ## 常用指令（Windows）
 - 啟動後端：雙擊 `start-backend.bat`（第一次會建立虛擬環境並安裝套件，預設 mock 模式、記憶體儲存、不需要金鑰）
